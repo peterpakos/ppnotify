@@ -21,7 +21,7 @@ python -m ppnotify --version
 ppnotify --help
 ```
 
-The test workflow runs offline unit tests, pycodestyle lint, and CLI smoke tests (see `.github/workflows/test.yml`). Tests run against Python 3.8–3.14.
+The test workflow runs offline unit tests, pycodestyle lint, and CLI smoke tests (see `.github/workflows/test.yml`). Tests run against Python 3.8–3.15.
 
 ## Release workflow
 - Pushing a **tag** triggers the `main.yml` workflow: build → publish to TestPyPI → publish to PyPI (OIDC trusted publishing, no tokens in code).
