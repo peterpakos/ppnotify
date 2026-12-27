@@ -21,10 +21,10 @@ classifiers = [
   "Topic :: Communications :: Chat"
 ]
 dependencies = [
-  "pplogger",
-  "ppconfig",
-  "slack_sdk",
-  "requests"
+  "pplogger>=4.2.0",
+  "ppconfig>=1.0.3",
+  "slack_sdk>=3.53.0",
+  "requests>=2.32.4"
 ]
 dynamic = ["version"]
 

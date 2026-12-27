@@ -17,12 +17,17 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import logging
+import math
 import random
 import re
-import requests
-from requests.exceptions import RequestException, Timeout
 import time
+
+import requests
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import HTTPError, RequestException, SSLError, Timeout
 
 from ppconfig import Config
 
@@ -49,10 +54,17 @@ class Teams:
                 self._team_id, self._channel_id = parts
                 log.debug('Using default webhook URL, team ID and channel ID')
         except Exception as e:
-            log.debug(e)
+            safe_message = Teams._redact_url_in_text(str(e))
+            e.args = (safe_message,)
+            log.debug('Failed to initialise Teams configuration: %s', safe_message)
             raise
         else:
-            log.debug(f'Successfully initialized Teams configuration for channel: {channel}')
+            channel_name = (
+                '[redacted webhook URL]'
+                if channel.lower().startswith(('http://', 'https://'))
+                else channel
+            )
+            log.debug(f'Successfully initialized Teams configuration for channel: {channel_name}')
 
     @staticmethod
     def _post_with_retry(url, payload, headers=None, max_attempts=5, base_delay=1.0, timeout=5.0):
@@ -63,35 +75,64 @@ class Teams:
             try:
                 response = requests.post(url, json=payload, headers=headers, timeout=timeout)
 
-                # Success
-                if response.status_code < 300:
+                if 200 <= response.status_code < 300:
                     log.debug(f'POST successful on attempt #{attempt}: {response.status_code}')
                     return response
 
-                # Rate limited or transient server error
-                if response.status_code in (429, 500, 502, 503, 504):
+                if response.status_code in (408, 429, 500, 502, 503, 504):
                     log.debug(f'POST failed on attempt #{attempt}: {response.status_code}')
-                    raise RuntimeError(
-                        f'Retryable HTTP {response.status_code}: {response.text}'
-                    )
+                    last_exception = RuntimeError(f'Retryable HTTP {response.status_code}')
+                    if attempt == max_attempts:
+                        raise last_exception
 
-                # Non-retryable client error
-                response.raise_for_status()
+                    retry_after = None
+                    if response.status_code == 429:
+                        retry_after = Teams._retry_after_seconds(response.headers.get('Retry-After'))
+                    delay = retry_after if retry_after is not None else Teams._retry_delay(attempt, base_delay)
+                    time.sleep(delay)
+                    continue
 
-            except (Timeout, RequestException, RuntimeError) as e:
+                raise HTTPError(f'HTTP {response.status_code} response', response=response)
+
+            except RequestException as e:
                 last_exception = e
+                message = str(e).replace(url, '[redacted webhook URL]')
+                e.args = (Teams._redact_url_in_text(message),)
+                retryable = isinstance(e, (Timeout, RequestsConnectionError)) and not isinstance(e, SSLError)
+                if not retryable or attempt == max_attempts:
+                    raise e.with_traceback(None) from None
+                time.sleep(Teams._retry_delay(attempt, base_delay))
 
-                if attempt == max_attempts:
-                    raise
+        raise RuntimeError('post_with_retry exited unexpectedly') from last_exception
 
-                # Exponential backoff with jitter
-                sleep = base_delay * (2 ** (attempt - 1))
-                sleep += random.uniform(0, sleep * 0.1)
+    @staticmethod
+    def _redact_url_in_text(text):
+        return re.sub(r'https?://\S+', '[redacted webhook URL]', text)
 
-                time.sleep(sleep)
+    @staticmethod
+    def _retry_delay(attempt, base_delay):
+        delay = base_delay * (2 ** (attempt - 1))
+        return delay + random.uniform(0, delay * 0.1)
 
-        # Defensive: should never be reached
-        raise RuntimeError("post_with_retry exited unexpectedly") from last_exception
+    @staticmethod
+    def _retry_after_seconds(value):
+        if not value:
+            return None
+
+        try:
+            delay = float(value)
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+
+        if delay < 0 or not math.isfinite(delay):
+            return None
+        return delay
 
     @staticmethod
     def _url_replacer(match):

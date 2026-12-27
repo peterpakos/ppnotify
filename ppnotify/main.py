@@ -44,7 +44,15 @@ log = get_logger(name='ppnotify', debug=args.debug, verbose=args.verbose)
 
 
 def main():
-    log.debug(args)
+    if args.method == 'teams':
+        logged_args = vars(args).copy()
+        logged_args['recipients'] = [
+            '[redacted webhook URL]' if recipient.lower().startswith(('http://', 'https://')) else recipient
+            for recipient in args.recipients
+        ]
+        log.debug(logged_args)
+    else:
+        log.debug(args)
 
     sender = args.sender if args.sender else os.getenv('USER') + '@' + platform.node()
     log.debug(f'Sender: {sender}')
