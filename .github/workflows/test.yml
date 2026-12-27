@@ -3,6 +3,10 @@ name: Test
 on:
   push:
     branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
@@ -10,10 +14,10 @@ concurrency:
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.x"]
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15", "3.x"]
     steps:
       - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python-version }}
@@ -24,13 +28,15 @@ jobs:
         shell: bash
         run: |
           python -V
-          pip install -U pip setuptools wheel build pycodestyle
+          pip install -U pip setuptools wheel build
+          pip install -r requirements-dev.txt
           python -m build --sdist --wheel --outdir dist/ .
           pip install .
       - name: Test
         shell: bash
         run: |
-          pycodestyle --max-line-length=120 ppnotify
+          python -m unittest discover -s tests -v
+          ruff check ppnotify tests
           python -m ppnotify --version
           python -m ppnotify --help
           ppnotify --version

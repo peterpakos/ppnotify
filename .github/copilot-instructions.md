@@ -7,22 +7,26 @@
 
 ```bash
 # Install dependencies and build
-pip install -U pip setuptools wheel build pycodestyle
+pip install -U pip setuptools wheel build
+pip install -r requirements-dev.txt
 pip install .
 
-# Lint (max line length 120)
-pycodestyle --max-line-length=120 ppnotify
+# Lint (SRE Ruff rules, 120-character line length)
+ruff check ppnotify tests
+
+# Offline unit tests
+python -m unittest discover -s tests -v
 
 # Smoke-test the installed CLI
 python -m ppnotify --version
 ppnotify --help
 ```
 
-There is no automated test suite beyond the pycodestyle lint and CLI smoke tests (see `.github/workflows/test.yml`). Tests run against Python 3.8–3.14.
+The test workflow builds the package and runs Ruff lint, offline unit tests, and CLI smoke tests (see `.github/workflows/test.yml`). Tests run against Python 3.8–3.15.
 
 ## Release workflow
 - Pushing a **tag** triggers the `main.yml` workflow: build → publish to TestPyPI → publish to PyPI (OIDC trusted publishing, no tokens in code).
-- Non-`main` branch pushes trigger the `test.yml` workflow (lint + smoke tests only).
+- Non-`main` branch pushes and pull requests trigger the `test.yml` workflow (build, Ruff lint, offline unit tests, and CLI smoke tests).
 - Version is defined in `ppnotify/__version__.py` and read dynamically by `pyproject.toml`.
 
 ## Architecture
@@ -59,4 +63,4 @@ For Teams, if the value of a channel key starts with `https://`, it is used dire
 - **URL auto-linking in Teams**: bare URLs are wrapped as `[url](url)` via `_url_replacer` using the regex `r'(?<!]\()https?://\S+'`; URLs already inside `(…)` are skipped via negative lookbehind.
 - **Code blocks**: `-H/--code` flag sets `fontType: Monospace` in Teams cards; wraps text in triple-backticks for Slack, chunked at 3800 chars per message.
 - **Exit behaviour**: `main()` calls `sys.exit(0)` on non-fatal conditions (nothing to send, unknown method, or caught exception) and logs at `critical` level rather than raising.
-- All source files use `# -*- coding: utf-8 -*-` headers with the GPLv3 copyright block.
+- Source files include the GPLv3 copyright block.
