@@ -35,9 +35,10 @@ For Teams channels, the value can be either a `team_id,channel_id` pair (which u
 dedicated `https://` webhook URL used directly for that channel.
 
 Teams delivery retries transient network errors and HTTP 408, 429, 500, 502, 503, and 504 responses with
-exponential backoff. A `Retry-After` header is honoured for HTTP 429 responses. Other HTTP responses are not retried, and
-webhook URLs are redacted from logs and exception text. The CLI keeps its existing successful exit status when a
-notification cannot be sent, so a failed notification does not fail the invoking CI job.
+exponential backoff. A `Retry-After` header is honoured for HTTP 429 responses within a 10-second per-wait and
+30-second total retry-delay budget; larger waits stop retries instead of delaying the job. Other HTTP responses are
+not retried, and webhook URLs are redacted from logs and exception text. The CLI keeps its existing successful exit
+status when a notification cannot be sent, so a failed notification does not fail the invoking CI job.
 
 ## Usage - Help
 ```

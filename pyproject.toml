@@ -7,7 +7,6 @@ description = "Tool to send notifications"
 readme = "README.md"
 requires-python = ">=3.8"
 keywords = ["slack", "teams", "message", "notification", "notify"]
-license = {text = "GPLv3"}
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.8",
@@ -18,7 +17,6 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
-  "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
   "Topic :: Communications :: Chat"
 ]
 dependencies = [
@@ -27,7 +25,7 @@ dependencies = [
   "slack_sdk>=3.53.0",
   "requests>=2.32.4"
 ]
-dynamic = ["version"]
+dynamic = ["license", "version"]
 
 [project.urls]
 "GitHub" = "https://github.com/peterpakos/ppnotify/"

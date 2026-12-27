@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-"""This module implements sending MS Teams messages
+"""This module implements sending MS Teams messages.
 
 Copyright (c) 2019-2026 Peter Pakos. All rights reserved.
 
@@ -17,25 +16,30 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 """
 
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 import logging
 import math
 import random
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 import requests
+from ppconfig import Config
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import HTTPError, RequestException, SSLError, Timeout
 
-from ppconfig import Config
-
 log = logging.getLogger(__name__)
+
+MAX_RETRY_DELAY_SECONDS = 10.0
+MAX_TOTAL_RETRY_DELAY_SECONDS = 30.0
 
 
 class Teams:
+    """Sends Adaptive Card notifications to Microsoft Teams."""
+
     def __init__(self, channel):
+        """Initialises Teams using the configured channel and webhook."""
         self._team_id = None
         self._channel_id = None
 
@@ -70,6 +74,7 @@ class Teams:
     def _post_with_retry(url, payload, headers=None, max_attempts=5, base_delay=1.0, timeout=5.0):
         headers = headers or {'Content-Type': 'application/json'}
         last_exception = None
+        total_retry_delay = 0.0
 
         for attempt in range(1, max_attempts + 1):
             try:
@@ -89,7 +94,9 @@ class Teams:
                     if response.status_code == 429:
                         retry_after = Teams._retry_after_seconds(response.headers.get('Retry-After'))
                     delay = retry_after if retry_after is not None else Teams._retry_delay(attempt, base_delay)
-                    time.sleep(delay)
+                    total_retry_delay = Teams._wait_before_retry(delay, total_retry_delay)
+                    if total_retry_delay is None:
+                        raise last_exception
                     continue
 
                 raise HTTPError(f'HTTP {response.status_code} response', response=response)
@@ -101,9 +108,25 @@ class Teams:
                 retryable = isinstance(e, (Timeout, RequestsConnectionError)) and not isinstance(e, SSLError)
                 if not retryable or attempt == max_attempts:
                     raise e.with_traceback(None) from None
-                time.sleep(Teams._retry_delay(attempt, base_delay))
+                total_retry_delay = Teams._wait_before_retry(
+                    Teams._retry_delay(attempt, base_delay),
+                    total_retry_delay,
+                )
+                if total_retry_delay is None:
+                    raise e.with_traceback(None) from None
 
         raise RuntimeError('post_with_retry exited unexpectedly') from last_exception
+
+    @staticmethod
+    def _wait_before_retry(delay, total_delay):
+        if (delay < 0 or not math.isfinite(delay)
+                or delay > MAX_RETRY_DELAY_SECONDS
+                or total_delay + delay > MAX_TOTAL_RETRY_DELAY_SECONDS):
+            log.debug('Retry delay exceeds the bounded retry budget; stopping retries')
+            return None
+
+        time.sleep(delay)
+        return total_delay + delay
 
     @staticmethod
     def _redact_url_in_text(text):
@@ -155,6 +178,21 @@ class Teams:
         return '\u200B' + line.replace(' ', '\u00A0')
 
     def send(self, sender, subject, message, code=False):
+        """Sends a notification and returns True after a successful post.
+
+        Args:
+            sender: The message sender.
+            subject: The notification subject.
+            message: The notification body.
+            code: Whether to format the body as code.
+
+        Returns:
+            True when the notification is sent successfully.
+
+        Raises:
+            RequestException: If the webhook request fails.
+            RuntimeError: If transient HTTP failures exhaust the retry budget.
+        """
         body = []
 
         message = re.sub(r'(?<!]\()https?://[^\s)]+', self._url_replacer, message)

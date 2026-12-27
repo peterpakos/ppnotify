@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Offline tests for Teams webhook delivery."""
 
 import argparse
@@ -14,11 +13,11 @@ from requests.exceptions import HTTPError, SSLError, Timeout
 
 from ppnotify.teams import Teams
 
-
 WEBHOOK_URL = 'https://teams.example.test/webhook/private-token'
 
 
 def response(status_code, headers=None, text=''):
+    """Creates a minimal response object for an offline webhook test."""
     return type('Response', (), {
         'status_code': status_code,
         'headers': headers or {},
@@ -27,8 +26,11 @@ def response(status_code, headers=None, text=''):
 
 
 class TeamsRetryTests(unittest.TestCase):
+    """Checks retry selection, timing and URL redaction."""
+
     @patch('ppnotify.teams.requests.post')
     def test_success_returns_response_without_retry(self, post):
+        """Checks successful posts return their response without retrying."""
         success = response(200)
         post.return_value = success
 
@@ -40,6 +42,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_client_error_is_not_retried_or_exposed(self, post, sleep):
+        """Checks permanent client errors are not retried or exposed."""
         post.return_value = response(400, text=WEBHOOK_URL)
 
         with self.assertRaises(HTTPError) as raised:
@@ -52,6 +55,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_non_transient_server_error_is_not_retried(self, post, sleep):
+        """Checks non-transient server errors are not retried."""
         post.return_value = response(501)
 
         with self.assertRaises(HTTPError):
@@ -64,6 +68,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_server_error_retries_then_succeeds(self, post, sleep, _uniform):
+        """Checks transient server errors retry and can then succeed."""
         success = response(200)
         post.side_effect = [response(503), success]
 
@@ -76,6 +81,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_rate_limit_honours_retry_after(self, post, sleep):
+        """Checks a numeric Retry-After value controls the wait."""
         success = response(200)
         post.side_effect = [response(429, {'Retry-After': '3'}), success]
 
@@ -84,7 +90,36 @@ class TeamsRetryTests(unittest.TestCase):
         self.assertEqual(post.call_count, 2)
         sleep.assert_called_once_with(3.0)
 
+    @patch('ppnotify.teams.time.sleep')
+    @patch('ppnotify.teams.requests.post')
+    def test_retry_after_over_per_wait_limit_stops_without_sleep(self, post, sleep):
+        """Checks an excessive Retry-After value stops retries without sleeping."""
+        post.return_value = response(429, {'Retry-After': '3600'})
+
+        with self.assertRaises(RuntimeError):
+            Teams._post_with_retry(WEBHOOK_URL, {'text': 'message'})
+
+        post.assert_called_once()
+        sleep.assert_not_called()
+
+    @patch('ppnotify.teams.MAX_TOTAL_RETRY_DELAY_SECONDS', 5.0)
+    @patch('ppnotify.teams.time.sleep')
+    @patch('ppnotify.teams.requests.post')
+    def test_retry_waits_stop_at_total_budget(self, post, sleep):
+        """Checks cumulative retry waits stop at the configured budget."""
+        post.side_effect = [
+            response(429, {'Retry-After': '3'}),
+            response(429, {'Retry-After': '3'}),
+        ]
+
+        with self.assertRaises(RuntimeError):
+            Teams._post_with_retry(WEBHOOK_URL, {'text': 'message'})
+
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(3.0)
+
     def test_retry_after_accepts_http_date(self):
+        """Checks an HTTP-date Retry-After value is parsed."""
         retry_at = datetime.now(timezone.utc) + timedelta(seconds=30)
         retry_after = format_datetime(retry_at, usegmt=True)
 
@@ -97,6 +132,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_timeout_retries_and_redacts_webhook_url(self, post, sleep, _uniform):
+        """Checks transient timeouts retry and redact the webhook URL."""
         post.side_effect = Timeout(f'Connection timed out for {WEBHOOK_URL}')
 
         with self.assertRaises(Timeout) as raised:
@@ -110,6 +146,7 @@ class TeamsRetryTests(unittest.TestCase):
     @patch('ppnotify.teams.time.sleep')
     @patch('ppnotify.teams.requests.post')
     def test_ssl_error_is_not_retried_and_redacts_webhook_url(self, post, sleep):
+        """Checks SSL errors are not retried and redact the webhook URL."""
         post.side_effect = SSLError(f'Certificate validation failed for {WEBHOOK_URL}')
 
         with self.assertRaises(SSLError) as raised:
@@ -121,6 +158,7 @@ class TeamsRetryTests(unittest.TestCase):
 
     @patch('ppnotify.teams.Config')
     def test_configured_webhook_url_is_not_logged(self, config):
+        """Checks configured webhook URLs are omitted from debug logs."""
         config.return_value.get.return_value = WEBHOOK_URL
 
         with self.assertLogs('ppnotify.teams', level='DEBUG') as captured:
@@ -130,6 +168,7 @@ class TeamsRetryTests(unittest.TestCase):
 
     @patch('ppnotify.teams.Config')
     def test_config_error_redacts_webhook_url(self, config):
+        """Checks configuration errors redact webhook URLs in logs and text."""
         config.return_value.get.side_effect = RuntimeError(f'Invalid config: {WEBHOOK_URL}')
 
         with self.assertLogs('ppnotify.teams', level='DEBUG') as captured:
@@ -141,7 +180,10 @@ class TeamsRetryTests(unittest.TestCase):
 
 
 class TeamsCliContractTests(unittest.TestCase):
+    """Checks CLI delivery failures preserve its successful exit status."""
+
     def test_failed_send_keeps_cli_exit_status_zero(self):
+        """Checks failed sends continue to exit with status zero."""
         with patch.object(sys, 'argv', ['ppnotify', '--to', 'alerts']):
             cli = importlib.import_module('ppnotify.main')
         args = argparse.Namespace(
