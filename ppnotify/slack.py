@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-"""This module implements sending Slack messages
+"""This module implements sending Slack messages.
 
 Copyright (c) 2019-2026 Peter Pakos. All rights reserved.
 
@@ -19,22 +18,25 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import logging
 
+from ppconfig import Config
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
-from ppconfig import Config
 
 log = logging.getLogger(__name__)
 
 
 class Slack:
+    """Sends notifications to Slack."""
+
     def __init__(self):
+        """Initialises the Slack client from ppnotify configuration."""
         try:
             self._config = Config('ppnotify')
             self._slack_key = self._config.get('slack_key')
             self._email_domain = self._config.get('email_domain')
         except Exception as e:
             log.debug(e)
-            raise Exception('Config file not found')
+            raise Exception('Config file not found') from e
         else:
             log.debug('Config file found: ppslack')
 
@@ -44,6 +46,7 @@ class Slack:
 
     @property
     def users(self):
+        """Returns cached active Slack users, fetching them when needed."""
         if not self._users:
             try:
                 r = self._client.users_list()
@@ -59,6 +62,14 @@ class Slack:
         return self._users
 
     def find_user_by_email(self, email):
+        """Finds an active Slack user by email address.
+
+        Args:
+            email: The user's email address.
+
+        Returns:
+            The matching Slack user record, or None if no active user matches.
+        """
         for user in self.users.values():
             if user['profile']['email'] == email:
                 log.debug(f'Found user with email {email}: {user["name"]}')
@@ -68,6 +79,7 @@ class Slack:
 
     @property
     def channels(self):
+        """Returns cached public Slack channels, fetching them when needed."""
         if not self._channels:
             try:
                 r = self._client.conversations_list(limit=1000)
@@ -83,6 +95,21 @@ class Slack:
         return self._channels
 
     def send(self, sender, recipients, subject, message, code=False):
+        """Sends a message to the specified Slack users or channels.
+
+        Args:
+            sender: The sender name displayed in Slack.
+            recipients: User or channel names to receive the message.
+            subject: The optional message subject.
+            message: The message body.
+            code: Whether to format the message as code.
+
+        Returns:
+            True if all messages are sent; otherwise, False.
+
+        Raises:
+            SlackApiError: If a Slack API request fails.
+        """
         if type(recipients) is not list:
             recipients_list = []
             if recipients:

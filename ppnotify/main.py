@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-"""Tool to send notifications
+"""Tool to send notifications.
 
 Copyright (c) 2019-2026 Peter Pakos. All rights reserved.
 
@@ -23,6 +22,7 @@ import platform
 import sys
 
 from pplogger import get_logger
+
 from . import __version__
 
 __app_name__ = 'ppnotify'
@@ -44,6 +44,7 @@ log = get_logger(name='ppnotify', debug=args.debug, verbose=args.verbose)
 
 
 def main():
+    """Reads a notification from stdin and sends it using the selected method."""
     if args.method == 'teams':
         logged_args = vars(args).copy()
         logged_args['recipients'] = [

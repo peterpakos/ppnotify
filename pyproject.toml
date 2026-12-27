@@ -37,6 +37,16 @@ ppnotify = "ppnotify.main:main"
 [tool.setuptools.dynamic]
 version = {attr = "ppnotify.__version__.__version__"}
 
+[tool.ruff]
+line-length = 120
+target-version = "py38"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [build-system]
 requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"

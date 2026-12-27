@@ -28,14 +28,15 @@ jobs:
         shell: bash
         run: |
           python -V
-          pip install -U pip setuptools wheel build pycodestyle
+          pip install -U pip setuptools wheel build
+          pip install -r requirements-dev.txt
           python -m build --sdist --wheel --outdir dist/ .
           pip install .
       - name: Test
         shell: bash
         run: |
           python -m unittest discover -s tests -v
-          pycodestyle --max-line-length=120 ppnotify
+          ruff check ppnotify tests
           python -m ppnotify --version
           python -m ppnotify --help
           ppnotify --version
